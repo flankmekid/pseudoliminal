@@ -1,0 +1,35 @@
+{
+  "name": "pseudoliminal",
+  "tree": {
+    "$className": "DataModel",
+    "ReplicatedStorage": {
+      "HeldProp": {
+        "$path": "src/shared/HeldProp.luau"
+      },
+      "PerspectiveRemotes": {
+        "$className": "Folder",
+        "Grab": {
+          "$className": "RemoteFunction"
+        },
+        "UpdateView": {
+          "$className": "UnreliableRemoteEvent"
+        },
+        "Release": {
+          "$className": "RemoteEvent"
+        }
+      }
+    },
+    "ServerScriptService": {
+      "PerspectiveServer": {
+        "$path": "src/server/PerspectiveServer.server.luau"
+      }
+    },
+    "StarterPlayer": {
+      "StarterPlayerScripts": {
+        "PerspectiveController": {
+          "$path": "src/client/PerspectiveController.client.luau"
+        }
+      }
+    }
+  }
+}
