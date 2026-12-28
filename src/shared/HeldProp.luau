@@ -1,3 +1,4 @@
+-- Connected Discord-GitHub
 const PROP_TAG = "Resizable"
 const HOLDER_ATTRIBUTE = "HeldBy"
 
@@ -28,12 +29,12 @@ type HeldPropData = {
 }
 
 const HeldProp = {}
-HeldProp.__index = HeldProp
+HeldProp.__index = HeldProp -- lets every held prop share the same functions instead of copying them
 
 export type HeldProp = typeof(setmetatable({} :: HeldPropData, HeldProp))
 
 const samplePoints: { Vector3 } = {}
-for x = -0.5, 0.5, 0.5 do
+for x = -0.5, 0.5, 0.5 do -- covers corners, edges and faces of the prop's bounding box, which is enough to detect most collisions with walls and other props
 	for y = -0.5, 0.5, 0.5 do
 		for z = -0.5, 0.5, 0.5 do
 			local point = Vector3.new(x, y, z)
@@ -46,7 +47,7 @@ end
 
 const function getYaw(cframe: CFrame): CFrame
 	local _, yaw = cframe:ToOrientation()
-	return CFrame.fromOrientation(0, yaw, 0)
+	return CFrame.fromOrientation(0, yaw, 0) -- keeps only left/right turning, so the prop doesn't tilt when you look up/down
 end
 
 const function scaleOffset(offset: CFrame, scale: number): CFrame
@@ -57,7 +58,7 @@ const function createRayParams(ignored: { Instance }): RaycastParams
 	local params = RaycastParams.new()
 	params.FilterType = Enum.RaycastFilterType.Exclude
 	params.FilterDescendantsInstances = ignored
-	params.RespectCanCollide = true
+	params.RespectCanCollide = true -- rays ignore non-solid parts, including props other players are holding
 	return params
 end
 
@@ -100,7 +101,7 @@ end
 
 const function findProp(hitPart: Instance): PVInstance?
 	local current: Instance? = hitPart
-	while current and current ~= workspace do
+	while current and current ~= workspace do -- ray only hits one part, but the tag may be on the model above it
 		if current:IsA("PVInstance") and current:HasTag(PROP_TAG) then
 			return current
 		end
@@ -127,10 +128,10 @@ function HeldProp.new(instance: PVInstance, view: CFrame, character: Model): Hel
 		instance = instance,
 		pieces = getPieces(instance, bounds),
 		baseSize = size,
-		offset = view:PointToObjectSpace(bounds.Position),
+		offset = view:PointToObjectSpace(bounds.Position), -- saved relative to camera, so it can follow the player as they move around
 		rotation = getYaw(view):ToObjectSpace(bounds).Rotation,
 		turn = Vector2.zero,
-		minScale = MIN_SIZE / longestSide,
+		minScale = MIN_SIZE / longestSide, -- turns size limits into multipliers, so that the prop can be resized proportionally
 		maxScale = MAX_SIZE / longestSide,
 		rayParams = createRayParams(ignored),
 		overlapParams = createOverlapParams(ignored),
@@ -149,14 +150,14 @@ function HeldProp.hold(self: HeldProp, player: Player): ()
 		end
 	end
 	for _, piece in self.pieces do
-		piece.part.Anchored = true
+		piece.part.Anchored = true -- stops gravity from pulling the prop down while it follows the camera, which can cause jittering
 		piece.part.CanCollide = false
 	end
 end
 
 function HeldProp.release(self: HeldProp): ()
 	local root = self.pieces[1].part
-	for _, piece in self.pieces do
+	for _, piece in self.pieces do -- the parts were resized while held, so the old joints wouldn't fit anymore and new ones have to be created
 		if piece.part ~= root then
 			local weld = Instance.new("WeldConstraint")
 			weld.Part0 = root
@@ -170,13 +171,13 @@ function HeldProp.release(self: HeldProp): ()
 	end
 	root.AssemblyLinearVelocity = Vector3.zero
 	root.AssemblyAngularVelocity = Vector3.zero
-	root:SetNetworkOwner(nil)
-	self.instance:SetAttribute(HOLDER_ATTRIBUTE, nil)
+	root:SetNetworkOwner(nil) -- keeping physics on the server is safer than giving ownership to a player, since their client could move the prop
+	self.instance:SetAttribute(HOLDER_ATTRIBUTE, nil) -- attributes replicate, so server can tell clients that the prop is no longer held
 end
 
 function HeldProp.getPose(self: HeldProp, view: CFrame, scale: number): CFrame
 	local turn = CFrame.fromOrientation(self.turn.Y, self.turn.X, 0)
-	return CFrame.new(view:PointToWorldSpace(self.offset * scale)) * getYaw(view) * turn * self.rotation
+	return CFrame.new(view:PointToWorldSpace(self.offset * scale)) * getYaw(view) * turn * self.rotation -- grows distance from player as it scales up, so it looks the same size on screen
 end
 
 function HeldProp.isTouching(self: HeldProp, view: CFrame, scale: number): boolean
@@ -191,14 +192,14 @@ function HeldProp.findScale(self: HeldProp, view: CFrame): number
 
 	for _, point in samplePoints do
 		local toPoint = pose:PointToWorldSpace(point * self.baseSize) - origin
-		local hit = workspace:Raycast(origin, toPoint * scale, self.rayParams)
+		local hit = workspace:Raycast(origin, toPoint * scale, self.rayParams) -- if the ray hits something, the prop can't go the full distance without clipping through it, so the scale is reduced to fit within the hit distance
 		if hit then
 			scale = hit.Distance / toPoint.Magnitude
 		end
 	end
-	scale *= SURFACE_GAP
+	scale *= SURFACE_GAP -- leave a small gap so the prop doesn't end up inside a wall
 
-	while scale >= self.minScale and self:isTouching(view, scale) do
+	while scale >= self.minScale and self:isTouching(view, scale) do -- if the prop is still touching something the rays missed, shrink it until it fits so it doesn't clip through walls or other props
 		scale *= SHRINK_STEP
 	end
 	return scale
@@ -208,7 +209,7 @@ function HeldProp.findSmallestPose(self: HeldProp, view: CFrame): CFrame
 	local pose = self:getPose(view, self.minScale)
 	local start = pose.Rotation + view.Position
 	local path = pose.Position - view.Position
-	local hit = workspace:Blockcast(start, self.baseSize * self.minScale, path, self.rayParams)
+	local hit = workspace:Blockcast(start, self.baseSize * self.minScale, path, self.rayParams) -- at minimum size, distance can't follow scale, or the prop goes through the floor when looking down
 	if hit then
 		path = path.Unit * hit.Distance * SURFACE_GAP
 	end
@@ -222,7 +223,7 @@ function HeldProp.update(self: HeldProp, view: CFrame): ()
 
 	for _, piece in self.pieces do
 		piece.part.Size = piece.size * scale
-		piece.part.CFrame = pose * scaleOffset(piece.offset, scale)
+		piece.part.CFrame = pose * scaleOffset(piece.offset, scale) -- gaps between parts have to scale as well, or the prop will come apart if it's made out of multiple pieces
 	end
 end
 
